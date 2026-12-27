@@ -150,6 +150,47 @@ class MavenTest < ActiveSupport::TestCase
     ]
   end
 
+  test 'dependencies_metadata resolves names and drops the ones it cannot resolve' do
+    pom = <<~XML
+      <project>
+        <groupId>com.example</groupId>
+        <artifactId>app</artifactId>
+        <version>1.0</version>
+        <properties>
+          <driver.group>org.driver</driver.group>
+        </properties>
+        <dependencies>
+          <dependency>
+            <groupId>${driver.group}</groupId>
+            <artifactId>driver</artifactId>
+            <version>1.0</version>
+          </dependency>
+          <dependency>
+            <groupId>org.eclipse.platform</groupId>
+            <artifactId>org.eclipse.swt.${osgi.platform}</artifactId>
+            <version>1.0</version>
+          </dependency>
+          <dependency>
+            <groupId>${jdbc.driver.groupId}</groupId>
+            <artifactId>driver</artifactId>
+            <version>1.0</version>
+          </dependency>
+          <dependency>
+            <groupId>org.version</groupId>
+            <artifactId>valid-name</artifactId>
+            <version>${missing.version}</version>
+          </dependency>
+        </dependencies>
+      </project>
+    XML
+    @ecosystem.stubs(:fetch_effective_pom).returns(body: pom, last_modified: nil)
+
+    dependencies = @ecosystem.dependencies_metadata('com.example:app', '1.0', {})
+
+    assert_equal [['org.driver:driver', '1.0'], ['org.version:valid-name', '${missing.version}']],
+      dependencies.map { |dependency| dependency.values_at(:package_name, :requirements) }
+  end
+
   test 'dependencies_metadata' do # skip: requires ENABLE_MAVEN_EFFECTIVE_POM
     skip unless ENV['ENABLE_MAVEN_EFFECTIVE_POM'] == 'true'
     stub_request(:get, "https://repo1.maven.org/maven2/dev/zio/zio-aws-autoscaling_3/5.17.225.2/zio-aws-autoscaling_3-5.17.225.2.pom")
